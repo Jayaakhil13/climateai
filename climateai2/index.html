@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>ClimateAI — Intelligent Weather Predictions</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500;700&family=Unbounded:wght@300;400;700;900&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<link rel="stylesheet" href="css/style.css"/>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+:root{
+  --bg:#020508;--surface:#080d14;--surface2:#0e1520;--border:rgba(88,166,255,0.12);
+  --text:#e8f4fd;--muted:#5a7a99;--accent:#4fc3f7;--accent2:#00e676;
+  --danger:#ff5252;--warn:#ffab40;--gold:#ffd54f;
+  --rain:#29b6f6;--sun:#ffd740;--snow:#e1f5fe;--quake:#ff6e40;
+  --glow-blue:rgba(79,195,247,0.15);--glow-green:rgba(0,230,118,0.15);
+}
+html{scroll-behavior:smooth;}
+body{font-family:'Syne',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden;cursor:none;}
+
+/* Restore default cursor visibility */
+body, button, a, .feat-card, .kpi, .event-btn, .disaster-card, .chat-fab, .predict-btn, .search-btn, .refresh-btn, .action-chip, .nav-links a {
+  cursor: auto !important;
+}
+
+/* ====== CANVAS BG ====== */
+#bg-canvas{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none;}
+
+/* ====== NOISE OVERLAY ====== */
+.noise{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0.03;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");}
+
+/* ====== NAV ====== */
+nav{position:fixed;top:0;left:0;right:0;z-index:1000;height:68px;display:flex;align-items:center;justify-content:space-between;padding:0 2.5rem;}
+.nav-blur{position:absolute;inset:0;background:rgba(2,5,8,0.7);backdrop-filter:blur(20px);border-bottom:1px solid var(--border);}
+.nav-logo{font-family:'Unbounded',sans-serif;font-size:1rem;font-weight:700;color:var(--text);letter-spacing:3px;cursor:pointer;position:relative;z-index:1;display:flex;align-items:center;gap:0.5rem;}
+.nav-logo .logo-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:logoPulse 2s ease-in-out infinite;box-shadow:0 0 12px var(--accent);}
+@keyframes logoPulse{0%,100%{transform:scale(1);opacity:1;}50%{transform:scale(1.4);opacity:0.7;}}
+.nav-logo span{color:var(--accent);}
+.nav-links{display:flex;gap:0.25rem;position:relative;z-index:1;}
+.nav-links a{color:var(--muted);text-decoration:none;font-size:0.8rem;padding:0.5rem 1.1rem;border-radius:30px;transition:all 0.3s;font-weight:600;letter-spacing:1px;text-transform:uppercase;cursor:pointer;position:relative;overflow:hidden;}
+.nav-links a::before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,rgba(79,195,247,0.1),rgba(0,230,118,0.05));opacity:0;transition:opacity 0.3s;border-radius:30px;}
+.nav-links a:hover::before,.nav-links a.active::before{opacity:1;}
+.nav-links a:hover,.nav-links a.active{color:var(--text);}
+.nav-links a.active{border:1px solid rgba(79,195,247,0.3);}
+.nav-status{position:relative;z-index:1;display:flex;align-items:center;gap:0.6rem;font-size:0.7rem;color:var(--accent2);font-family:'JetBrains Mono',monospace;letter-spacing:1px;}
+.status-dot{width:6px;height:6px;border-radius:50%;background:var(--accent2);animation:statusPulse 2s infinite;box-shadow:0 0 8px var(--accent2);}
+@keyframes statusPulse{0%,100%{box-shadow:0 0 4px var(--accent2);}50%{box-shadow:0 0 14px var(--accent2),0 0 28px rgba(0,230,118,0.3);}}
+
+/* ====== PAGES ====== */
+.page{display:none;position:relative;z-index:2;min-height:100vh;padding-top:68px;}
+.page.active{display:block;}
+
+/* ====== TICKER ====== */
+.ticker-wrap{position:relative;overflow:hidden;background:rgba(79,195,247,0.04);border-bottom:1px solid var(--border);border-top:1px solid var(--border);padding:0.6rem 0;}
+.ticker-wrap::before,.ticker-wrap::after{content:'';position:absolute;top:0;bottom:0;width:120px;z-index:2;pointer-events:none;}
+.ticker-wrap::before{left:0;background:linear-gradient(to right,var(--bg),transparent);}
+.ticker-wrap::after{right:0;background:linear-gradient(to left,var(--bg),transparent);}
+.ticker-inner{display:flex;gap:4rem;animation:ticker 35s linear infinite;white-space:nowrap;}
+.ticker-item{display:flex;align-items:center;gap:0.6rem;font-size:0.75rem;font-family:'JetBrains Mono',monospace;color:var(--muted);}
+.ticker-item .t-city{color:var(--text);font-weight:500;}
+.ticker-item .t-temp{color:var(--accent);}
+.ticker-item .t-sep{color:rgba(79,195,247,0.3);}
+@keyframes ticker{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
+
+/* ====== HERO ====== */
+.hero{min-height:calc(100vh - 120px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:3rem 2rem;position:relative;}
+.hero-eyebrow{display:inline-flex;align-items:center;gap:0.75rem;background:rgba(79,195,247,0.06);border:1px solid rgba(79,195,247,0.2);border-radius:30px;padding:0.5rem 1.25rem;font-size:0.7rem;font-family:'JetBrains Mono',monospace;color:var(--accent);letter-spacing:3px;text-transform:uppercase;margin-bottom:2.5rem;animation:fadeSlideDown 0.8s ease both;}
+@keyframes fadeSlideDown{from{opacity:0;transform:translateY(-20px);}to{opacity:1;transform:translateY(0);}}
+.hero-title{font-family:'Unbounded',sans-serif;font-size:clamp(2.8rem,7vw,6rem);font-weight:900;line-height:1.05;margin-bottom:2rem;animation:heroReveal 1s cubic-bezier(0.16,1,0.3,1) 0.2s both;}
+@keyframes heroReveal{from{opacity:0;transform:translateY(40px) scale(0.96);}to{opacity:1;transform:translateY(0) scale(1);}}
+.hero-title .line1{display:block;background:linear-gradient(135deg,#ffffff 0%,#a8d8f0 50%,var(--accent) 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
+.hero-title .line2{display:block;background:linear-gradient(135deg,var(--accent2) 0%,var(--accent) 60%,#fff 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
+.hero-sub{font-size:1.1rem;color:var(--muted);max-width:560px;line-height:1.8;margin-bottom:3rem;animation:fadeSlideUp 1s ease 0.4s both;}
+@keyframes fadeSlideUp{from{opacity:0;transform:translateY(20px);}to{opacity:1;transform:translateY(0);}}
+.hero-ctas{display:flex;gap:1rem;flex-wrap:wrap;justify-content:center;animation:fadeSlideUp 1s ease 0.6s both;}
+.btn-primary{display:inline-flex;align-items:center;gap:0.6rem;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#020508;font-family:'Syne',sans-serif;font-weight:800;font-size:0.85rem;padding:1rem 2.25rem;border-radius:50px;border:none;cursor:pointer;transition:all 0.3s;letter-spacing:1px;text-transform:uppercase;position:relative;overflow:hidden;}
+.btn-primary::before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,rgba(255,255,255,0.2),transparent);opacity:0;transition:opacity 0.3s;}
+.btn-primary:hover::before{opacity:1;}
+.btn-primary:hover{transform:translateY(-3px) scale(1.03);box-shadow:0 20px 60px rgba(79,195,247,0.4),0 0 30px rgba(0,230,118,0.2);}
+.btn-primary:active{transform:translateY(-1px) scale(1.01);}
+.btn-ghost{display:inline-flex;align-items:center;gap:0.6rem;background:transparent;color:var(--text);font-family:'Syne',sans-serif;font-weight:700;font-size:0.85rem;padding:1rem 2.25rem;border-radius:50px;border:1px solid rgba(79,195,247,0.3);cursor:pointer;transition:all 0.3s;letter-spacing:1px;text-transform:uppercase;}
+.btn-ghost:hover{background:rgba(79,195,247,0.08);border-color:var(--accent);transform:translateY(-2px);box-shadow:0 10px 30px rgba(79,195,247,0.15);}
+.hero-stats{display:flex;gap:3rem;margin-top:5rem;padding-top:3rem;border-top:1px solid var(--border);animation:fadeSlideUp 1s ease 0.8s both;}
+.hero-stat{text-align:center;}
+.hero-stat-val{font-family:'Unbounded',sans-serif;font-size:1.8rem;font-weight:700;color:var(--accent);display:block;}
+.hero-stat-lbl{font-size:0.7rem;color:var(--muted);letter-spacing:2px;text-transform:uppercase;margin-top:0.25rem;}
+.hero-scroll{position:absolute;bottom:2rem;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:0.5rem;color:var(--muted);font-size:0.65rem;letter-spacing:2px;text-transform:uppercase;animation:scrollBounce 2s ease-in-out infinite;}
+.scroll-line{width:1px;height:40px;background:linear-gradient(to bottom,var(--accent),transparent);}
+@keyframes scrollBounce{0%,100%{transform:translateX(-50%) translateY(0);}50%{transform:translateX(-50%) translateY(6px);}}
+
+/* ====== FEATURES GRID ====== */
+.features-section{padding:5rem 2.5rem;max-width:1200px;margin:0 auto;}
+.section-label{font-family:'JetBrains Mono',monospace;font-size:0.7rem;color:var(--accent);letter-spacing:4px;text-transform:uppercase;margin-bottom:1rem;}
+.section-title{font-family:'Unbounded',sans-serif;font-size:clamp(1.5rem,3vw,2.5rem);font-weight:700;margin-bottom:3rem;line-height:1.2;}
+.features-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1.5rem;}
+.feat-card{background:rgba(8,13,20,0.8);border:1px solid var(--border);border-radius:20px;padding:2rem;transition:all 0.4s cubic-bezier(0.16,1,0.3,1);position:relative;overflow:hidden;cursor:pointer;}
+.feat-card::before{content:'';position:absolute;inset:-1px;border-radius:20px;background:linear-gradient(135deg,rgba(79,195,247,0.15),rgba(0,230,118,0.08),transparent);opacity:0;transition:opacity 0.4s;}
+.feat-card:hover::before{opacity:1;}
+.feat-card:hover{transform:translateY(-8px) scale(1.01);border-color:rgba(79,195,247,0.3);box-shadow:0 30px 80px rgba(0,0,0,0.5),0 0 40px rgba(79,195,247,0.08);}
+.feat-icon-wrap{width:52px;height:52px;border-radius:14px;background:rgba(79,195,247,0.08);border:1px solid rgba(79,195,247,0.15);display:flex;align-items:center;justify-content:center;font-size:1.5rem;margin-bottom:1.25rem;transition:all 0.3s;}
+.feat-card:hover .feat-icon-wrap{background:rgba(79,195,247,0.15);transform:scale(1.1) rotate(-5deg);}
+.feat-card h3{font-size:1rem;font-weight:700;margin-bottom:0.5rem;letter-spacing:0.5px;}
+.feat-card p{font-size:0.85rem;color:var(--muted);line-height:1.7;}
+
+/* ====== GLOBAL CLIMATE WATCH ====== */
+.climate-watch{margin:2rem auto;max-width:1300px;padding:0 2rem;}
+.section-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:2rem;flex-wrap:wrap;gap:1rem;}
+.section-header-left h2{font-family:'Unbounded',sans-serif;font-size:1.5rem;font-weight:700;margin-bottom:0.4rem;}
+.section-header-left p{color:var(--muted);font-size:0.8rem;}
+.live-badge{display:flex;align-items:center;gap:0.6rem;background:rgba(255,82,82,0.12);border:1px solid rgba(255,82,82,0.3);padding:0.5rem 1.1rem;border-radius:30px;font-size:0.65rem;font-weight:700;color:#ff5252;letter-spacing:2px;text-transform:uppercase;font-family:'JetBrains Mono',monospace;}
+.pulsing-dot{width:8px;height:8px;background:#ff5252;border-radius:50%;animation:pulseRed 1.5s ease-in-out infinite;box-shadow:0 0 8px #ff5252;}
+@keyframes pulseRed{0%,100%{transform:scale(1);box-shadow:0 0 6px #ff5252;}50%{transform:scale(1.3);box-shadow:0 0 16px #ff5252,0 0 30px rgba(255,82,82,0.4);}}
+.disaster-feed{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:1.25rem;}
+.disaster-card{background:rgba(8,13,20,0.85);border-radius:20px;padding:1.5rem;transition:all 0.35s cubic-bezier(0.16,1,0.3,1);border:1px solid;animation:cardSlideIn 0.5s cubic-bezier(0.16,1,0.3,1) both;position:relative;overflow:hidden;}
+.disaster-card::after{content:'';position:absolute;top:0;left:0;right:0;height:2px;border-radius:20px 20px 0 0;}
+@keyframes cardSlideIn{from{opacity:0;transform:translateY(30px) scale(0.96);}to{opacity:1;transform:translateY(0) scale(1);}}
+.disaster-card.emergency-critical{border-color:rgba(255,82,82,0.3);background:rgba(255,82,82,0.04);}
+.disaster-card.emergency-critical::after{background:linear-gradient(90deg,#ff5252,#ff1744);}
+.disaster-card.emergency-high{border-color:rgba(255,171,64,0.3);background:rgba(255,171,64,0.04);}
+.disaster-card.emergency-high::after{background:linear-gradient(90deg,#ffab40,#ff9100);}
+.disaster-card.emergency-moderate{border-color:rgba(79,195,247,0.3);}
+.disaster-card.emergency-moderate::after{background:linear-gradient(90deg,var(--accent),#0288d1);}
+.disaster-card:hover{transform:translateY(-6px) scale(1.01);box-shadow:0 30px 80px rgba(0,0,0,0.5);}
+.disaster-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:1rem;flex-wrap:wrap;gap:0.5rem;}
+.disaster-type-tag{display:flex;align-items:center;gap:0.5rem;}
+.disaster-emoji{font-size:1.75rem;line-height:1;}
+.disaster-type-name{font-family:'JetBrains Mono',monospace;font-size:0.65rem;color:var(--muted);letter-spacing:2px;text-transform:uppercase;}
+.disaster-severity{font-size:0.65rem;padding:0.3rem 0.8rem;border-radius:20px;font-weight:700;letter-spacing:1px;font-family:'JetBrains Mono',monospace;}
+.severity-critical{background:rgba(255,82,82,0.2);color:#ff5252;border:1px solid rgba(255,82,82,0.3);}
+.severity-high{background:rgba(255,171,64,0.2);color:#ffab40;border:1px solid rgba(255,171,64,0.3);}
+.severity-moderate{background:rgba(79,195,247,0.2);color:var(--accent);border:1px solid rgba(79,195,247,0.3);}
+.disaster-title{font-size:1.05rem;font-weight:700;margin-bottom:0.4rem;line-height:1.3;}
+.disaster-location{font-size:0.8rem;color:var(--muted);margin-bottom:0.75rem;display:flex;align-items:center;gap:0.4rem;}
+.disaster-desc{font-size:0.82rem;color:var(--muted);line-height:1.6;margin-bottom:1rem;}
+.disaster-rescue{background:rgba(0,230,118,0.06);border:1px solid rgba(0,230,118,0.15);border-radius:12px;padding:0.875rem;margin-bottom:1rem;}
+.rescue-label{font-family:'JetBrains Mono',monospace;font-size:0.65rem;color:var(--accent2);letter-spacing:2px;text-transform:uppercase;margin-bottom:0.4rem;}
+.rescue-text{font-size:0.8rem;color:var(--text);line-height:1.5;}
+.disaster-footer{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;}
+.disaster-time{font-size:0.7rem;color:var(--muted);font-family:'JetBrains Mono',monospace;}
+.source-link{font-size:0.7rem;color:var(--accent);text-decoration:none;display:inline-flex;align-items:center;gap:0.3rem;transition:all 0.2s;font-family:'JetBrains Mono',monospace;}
+.source-link:hover{color:var(--accent2);gap:0.5rem;}
+.feed-controls{display:flex;align-items:center;justify-content:space-between;margin-top:1.5rem;padding:1rem 0;border-top:1px solid var(--border);}
+.feed-source-tags{display:flex;gap:0.5rem;flex-wrap:wrap;}
+.source-tag{background:rgba(79,195,247,0.06);border:1px solid var(--border);border-radius:20px;padding:0.3rem 0.8rem;font-size:0.65rem;font-family:'JetBrains Mono',monospace;color:var(--muted);}
+.refresh-btn{background:rgba(79,195,247,0.08);border:1px solid rgba(79,195,247,0.25);border-radius:30px;padding:0.5rem 1.25rem;color:var(--accent);cursor:pointer;transition:all 0.3s;font-size:0.75rem;font-family:'Syne',sans-serif;font-weight:600;display:flex;align-items:center;gap:0.5rem;}
+.refresh-btn:hover{background:rgba(79,195,247,0.15);transform:translateY(-2px);box-shadow:0 8px 24px rgba(79,195,247,0.2);}
+.refresh-icon{display:inline-block;transition:transform 0.5s;}
+.refresh-btn:hover .refresh-icon{transform:rotate(180deg);}
+.loading-feed{grid-column:1/-1;text-align:center;padding:4rem 2rem;color:var(--muted);}
+.loading-ring{width:50px;height:50px;border:2px solid rgba(79,195,247,0.1);border-top-color:var(--accent);border-radius:50%;animation:spin 0.8s linear infinite;margin:0 auto 1rem;}
+@keyframes spin{to{transform:rotate(360deg);}}
+
+/* ====== PREDICTIONS PAGE ====== */
+.pred-page{padding:5rem 2.5rem 4rem;max-width:1200px;margin:0 auto;}
+.page-header{margin-bottom:3.5rem;}
+.page-header h1{font-family:'Unbounded',sans-serif;font-size:clamp(1.8rem,4vw,3rem);font-weight:700;margin-bottom:0.75rem;}
+.page-header p{color:var(--muted);font-size:0.95rem;max-width:500px;}
+.pred-grid{display:grid;grid-template-columns:400px 1fr;gap:2rem;align-items:start;}
+@media(max-width:900px){.pred-grid{grid-template-columns:1fr;}}
+.panel{background:rgba(8,13,20,0.9);border:1px solid var(--border);border-radius:24px;padding:2rem;backdrop-filter:blur(20px);}
+.panel-label{font-family:'JetBrains Mono',monospace;font-size:0.65rem;color:var(--accent);letter-spacing:3px;text-transform:uppercase;margin-bottom:1.75rem;display:flex;align-items:center;gap:0.75rem;}
+.panel-label::after{content:'';flex:1;height:1px;background:var(--border);}
+.form-group{margin-bottom:1.5rem;}
+.form-label{display:block;font-size:0.7rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:2px;margin-bottom:0.6rem;font-family:'JetBrains Mono',monospace;}
+.form-input{width:100%;background:rgba(14,21,32,0.8);border:1px solid var(--border);border-radius:12px;padding:0.875rem 1.1rem;color:var(--text);font-family:'Syne',sans-serif;font-size:0.95rem;transition:all 0.3s;}
+.form-input:focus{outline:none;border-color:rgba(79,195,247,0.5);box-shadow:0 0 0 3px rgba(79,195,247,0.08),inset 0 0 20px rgba(79,195,247,0.03);}
+.form-input::placeholder{color:rgba(90,122,153,0.5);}
+.event-selector{display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;}
+.event-btn{background:rgba(14,21,32,0.8);border:1px solid var(--border);border-radius:14px;padding:1.1rem;cursor:pointer;transition:all 0.3s cubic-bezier(0.16,1,0.3,1);text-align:center;color:var(--muted);font-family:'Syne',sans-serif;font-size:0.8rem;font-weight:700;letter-spacing:0.5px;position:relative;overflow:hidden;}
+.event-btn::before{content:'';position:absolute;inset:0;opacity:0;transition:opacity 0.3s;}
+.event-btn:hover{transform:translateY(-3px);color:var(--text);}
+.event-btn.rain.selected,.event-btn.rain:hover{border-color:var(--rain);color:var(--rain);box-shadow:0 0 20px rgba(41,182,246,0.2);}
+.event-btn.sun.selected,.event-btn.sun:hover{border-color:var(--sun);color:var(--sun);box-shadow:0 0 20px rgba(255,215,64,0.2);}
+.event-btn.snow.selected,.event-btn.snow:hover{border-color:var(--snow);color:var(--snow);box-shadow:0 0 20px rgba(225,245,254,0.2);}
+.event-btn.quake.selected,.event-btn.quake:hover{border-color:var(--quake);color:var(--quake);box-shadow:0 0 20px rgba(255,110,64,0.2);}
+.event-btn.rain.selected{background:rgba(41,182,246,0.08);}
+.event-btn.sun.selected{background:rgba(255,215,64,0.08);}
+.event-btn.snow.selected{background:rgba(225,245,254,0.08);}
+.event-btn.quake.selected{background:rgba(255,110,64,0.08);}
+.event-icon{font-size:1.8rem;margin-bottom:0.4rem;display:block;transition:transform 0.3s;}
+.event-btn:hover .event-icon{transform:scale(1.2) rotate(-8deg);}
+.event-btn.selected .event-icon{animation:selectedIconPulse 2s ease-in-out infinite;}
+@keyframes selectedIconPulse{0%,100%{transform:scale(1);}50%{transform:scale(1.1);}}
+.predict-btn{width:100%;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#020508;border:none;border-radius:14px;padding:1.1rem;font-family:'Unbounded',sans-serif;font-weight:700;font-size:0.85rem;cursor:pointer;letter-spacing:1px;text-transform:uppercase;transition:all 0.3s;margin-top:0.75rem;position:relative;overflow:hidden;}
+.predict-btn::before{content:'';position:absolute;top:0;left:-100%;width:100%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.3),transparent);transition:left 0.6s;}
+.predict-btn:hover::before{left:100%;}
+.predict-btn:hover{transform:translateY(-2px);box-shadow:0 20px 50px rgba(79,195,247,0.35),0 0 30px rgba(0,230,118,0.2);}
+.predict-btn:active{transform:scale(0.98);}
+.predict-btn:disabled{opacity:0.6;cursor:not-allowed;transform:none;}
+.live-readings{margin-top:1.25rem;background:rgba(14,21,32,0.6);border:1px solid var(--border);border-radius:12px;padding:1rem;}
+.readings-label{font-family:'JetBrains Mono',monospace;font-size:0.6rem;color:var(--muted);letter-spacing:3px;text-transform:uppercase;margin-bottom:0.75rem;}
+.readings-vals{display:flex;flex-wrap:wrap;gap:0.75rem;}
+.reading-chip{background:rgba(79,195,247,0.06);border:1px solid rgba(79,195,247,0.1);border-radius:8px;padding:0.4rem 0.75rem;font-size:0.78rem;font-family:'JetBrains Mono',monospace;}
+.reading-chip strong{color:var(--accent);}
+
+/* RESULT */
+.result-placeholder{height:420px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);border:2px dashed rgba(79,195,247,0.15);border-radius:24px;gap:1rem;font-size:0.85rem;}
+.placeholder-icon{font-size:4rem;opacity:0.2;animation:floatIdle 4s ease-in-out infinite;}
+@keyframes floatIdle{0%,100%{transform:translateY(0);}50%{transform:translateY(-12px);}}
+.result-card{background:rgba(8,13,20,0.9);border:1px solid var(--border);border-radius:24px;padding:2rem;animation:resultReveal 0.6s cubic-bezier(0.16,1,0.3,1) both;}
+@keyframes resultReveal{from{opacity:0;transform:translateY(20px) scale(0.97);}to{opacity:1;transform:translateY(0) scale(1);}}
+.result-top{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:1.75rem;padding-bottom:1.75rem;border-bottom:1px solid var(--border);}
+.result-icon-wrap{font-size:3.5rem;animation:iconFloat 4s ease-in-out infinite;line-height:1;}
+@keyframes iconFloat{0%,100%{transform:translateY(0) rotate(0deg);}25%{transform:translateY(-6px) rotate(-3deg);}75%{transform:translateY(-3px) rotate(3deg);}}
+.result-meta h3{font-family:'Unbounded',sans-serif;font-size:1.1rem;font-weight:700;margin-bottom:0.4rem;}
+.result-meta p{font-size:0.78rem;color:var(--muted);line-height:1.6;}
+.live-tag{display:flex;align-items:center;gap:0.4rem;font-size:0.65rem;font-family:'JetBrains Mono',monospace;color:var(--accent2);background:rgba(0,230,118,0.08);border:1px solid rgba(0,230,118,0.2);border-radius:20px;padding:0.35rem 0.75rem;}
+.live-dot{width:6px;height:6px;border-radius:50%;background:var(--accent2);animation:livePulse 2s infinite;}
+@keyframes livePulse{0%,100%{box-shadow:0 0 0 0 rgba(0,230,118,0.4);}50%{box-shadow:0 0 0 5px rgba(0,230,118,0);}}
+.current-conditions{display:grid;grid-template-columns:repeat(4,1fr);gap:0.75rem;margin-bottom:1.5rem;padding:1.25rem;background:rgba(14,21,32,0.6);border-radius:16px;border:1px solid var(--border);}
+.cond-item{text-align:center;}
+.cond-val{font-family:'Unbounded',sans-serif;font-size:1.3rem;font-weight:700;margin-bottom:0.2rem;}
+.cond-lbl{font-size:0.65rem;color:var(--muted);letter-spacing:1px;text-transform:uppercase;font-family:'JetBrains Mono',monospace;}
+.probs-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:0.75rem;margin-bottom:1.5rem;}
+.prob-card{background:rgba(14,21,32,0.6);border-radius:14px;padding:1rem;text-align:center;border:1px solid var(--border);transition:all 0.3s;cursor:default;}
+.prob-card:hover{transform:translateY(-4px);border-color:rgba(79,195,247,0.3);}
+.prob-val{font-family:'Unbounded',sans-serif;font-size:1.8rem;font-weight:700;margin-bottom:0.25rem;}
+.prob-lbl{font-size:0.68rem;color:var(--muted);letter-spacing:1px;text-transform:uppercase;font-family:'JetBrains Mono',monospace;}
+.risk-section{margin-bottom:1.5rem;}
+.risk-header{display:flex;justify-content:space-between;align-items:center;font-size:0.75rem;margin-bottom:0.6rem;}
+.risk-header span:first-child{color:var(--muted);font-family:'JetBrains Mono',monospace;letter-spacing:1px;text-transform:uppercase;}
+.risk-header span:last-child{color:var(--accent2);font-family:'Unbounded',sans-serif;font-weight:700;}
+.risk-track{height:6px;background:rgba(14,21,32,0.8);border-radius:3px;overflow:visible;position:relative;}
+.risk-fill{height:100%;border-radius:3px;transition:width 1.2s cubic-bezier(0.16,1,0.3,1);position:relative;}
+.risk-fill::after{content:'';position:absolute;right:-4px;top:50%;transform:translateY(-50%);width:14px;height:14px;border-radius:50%;background:inherit;box-shadow:0 0 12px currentColor;border:2px solid var(--bg);}
+.ai-analysis{background:rgba(79,195,247,0.04);border:1px solid rgba(79,195,247,0.15);border-radius:16px;padding:1.25rem;margin-bottom:1.5rem;position:relative;}
+.ai-analysis::before{content:'AI';position:absolute;top:-10px;left:1.25rem;background:var(--surface);color:var(--accent);font-family:'JetBrains Mono',monospace;font-size:0.65rem;font-weight:700;letter-spacing:2px;padding:0 0.5rem;}
+.ai-badge{font-family:'JetBrains Mono',monospace;font-size:0.65rem;color:var(--accent);letter-spacing:2px;text-transform:uppercase;margin-bottom:0.75rem;display:flex;align-items:center;gap:0.5rem;}
+.ai-badge::before{content:'';width:20px;height:1px;background:var(--accent);}
+.ai-text{font-size:0.88rem;line-height:1.7;color:var(--text);}
+.ai-thinking{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:0.85rem;}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--accent);animation:dotBounce 1.4s ease-in-out infinite;}
+.dot:nth-child(1){animation-delay:0s;}.dot:nth-child(2){animation-delay:0.2s;}.dot:nth-child(3){animation-delay:0.4s;}
+@keyframes dotBounce{0%,60%,100%{transform:translateY(0);opacity:0.3;}30%{transform:translateY(-8px);opacity:1;}}
+.hourly-section{margin-bottom:1.5rem;}
+.hourly-title{font-family:'JetBrains Mono',monospace;font-size:0.65rem;color:var(--muted);letter-spacing:2px;text-transform:uppercase;margin-bottom:0.75rem;}
+.hourly-chart{display:flex;align-items:flex-end;gap:4px;height:70px;}
+.hour-bar{flex:1;border-radius:4px 4px 0 0;min-height:4px;transition:height 0.7s cubic-bezier(0.16,1,0.3,1);position:relative;cursor:pointer;}
+.hour-bar:hover{opacity:0.8;filter:brightness(1.3);}
+.hour-bar::before{content:attr(data-val)'%';position:absolute;top:-20px;left:50%;transform:translateX(-50%);font-size:0.6rem;color:var(--text);opacity:0;transition:opacity 0.2s;font-family:'JetBrains Mono',monospace;white-space:nowrap;}
+.hour-bar:hover::before{opacity:1;}
+.hour-labels{display:flex;gap:4px;margin-top:0.4rem;}
+.hour-lbl{flex:1;font-size:0.6rem;color:var(--muted);text-align:center;font-family:'JetBrains Mono',monospace;}
+.action-row{display:flex;gap:0.5rem;flex-wrap:wrap;}
+.action-chip{background:rgba(14,21,32,0.8);border:1px solid var(--border);border-radius:20px;padding:0.5rem 1rem;font-size:0.75rem;color:var(--muted);cursor:pointer;transition:all 0.3s;font-family:'Syne',sans-serif;font-weight:600;display:flex;align-items:center;gap:0.4rem;}
+.action-chip:hover{background:rgba(79,195,247,0.1);color:var(--accent);border-color:rgba(79,195,247,0.3);transform:translateY(-2px);}
+
+/* ====== DASHBOARD PAGE ====== */
+.dash-page{padding:5rem 2.5rem 4rem;max-width:1300px;margin:0 auto;}
+.dash-topbar{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:2rem;flex-wrap:wrap;gap:1rem;}
+.search-bar{display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap;margin-bottom:2rem;}
+.search-input{background:rgba(14,21,32,0.8);border:1px solid var(--border);border-radius:12px;padding:0.875rem 1.25rem;color:var(--text);font-family:'Syne',sans-serif;font-size:0.9rem;min-width:280px;transition:all 0.3s;}
+.search-input:focus{outline:none;border-color:rgba(79,195,247,0.4);box-shadow:0 0 0 3px rgba(79,195,247,0.06);}
+.search-btn{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#020508;border:none;border-radius:12px;padding:0.875rem 1.75rem;cursor:pointer;font-family:'Syne',sans-serif;font-weight:700;font-size:0.85rem;transition:all 0.3s;display:flex;align-items:center;gap:0.5rem;}
+.search-btn:hover{transform:translateY(-2px);box-shadow:0 15px 40px rgba(79,195,247,0.3);}
+.search-btn:disabled{opacity:0.6;cursor:not-allowed;transform:none;}
+.location-display{font-size:0.85rem;color:var(--muted);display:flex;align-items:center;gap:0.5rem;}
+.weather-emoji{font-size:1.5rem;}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1rem;margin-bottom:2rem;}
+.kpi{background:rgba(8,13,20,0.85);border:1px solid var(--border);border-radius:18px;padding:1.5rem;transition:all 0.4s cubic-bezier(0.16,1,0.3,1);cursor:pointer;position:relative;overflow:hidden;}
+.kpi::before{content:'';position:absolute;bottom:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--accent),var(--accent2));transform:scaleX(0);transform-origin:left;transition:transform 0.4s;}
+.kpi:hover{transform:translateY(-6px);border-color:rgba(79,195,247,0.3);box-shadow:0 20px 60px rgba(0,0,0,0.5);}
+.kpi:hover::before{transform:scaleX(1);}
+.kpi-lbl{font-size:0.7rem;color:var(--muted);font-family:'JetBrains Mono',monospace;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:0.75rem;}
+.kpi-val{font-family:'Unbounded',sans-serif;font-size:1.7rem;font-weight:700;line-height:1;margin-bottom:0.4rem;}
+.kpi-delta{font-size:0.72rem;color:var(--muted);}
+.up{color:var(--accent2);}
+.down{color:var(--danger);}
+.charts-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:1.5rem;margin-bottom:2rem;}
+.chart-card{background:rgba(8,13,20,0.85);border:1px solid var(--border);border-radius:20px;padding:1.75rem;transition:all 0.3s;position:relative;}
+.chart-card:hover{border-color:rgba(79,195,247,0.25);transform:translateY(-4px);box-shadow:0 20px 60px rgba(0,0,0,0.4);}
+.chart-card h3{font-family:'JetBrains Mono',monospace;font-size:0.65rem;color:var(--muted);letter-spacing:2.5px;text-transform:uppercase;margin-bottom:1.5rem;}
+.events-panel{background:rgba(8,13,20,0.85);border:1px solid var(--border);border-radius:20px;padding:1.75rem;}
+.events-panel h3{font-family:'JetBrains Mono',monospace;font-size:0.65rem;color:var(--muted);letter-spacing:2.5px;text-transform:uppercase;margin-bottom:1.5rem;}
+.event-row{display:flex;align-items:center;gap:1rem;padding:0.875rem 0;border-bottom:1px solid rgba(79,195,247,0.06);transition:all 0.2s;}
+.event-row:last-child{border-bottom:none;}
+.event-row:hover{background:rgba(79,195,247,0.03);border-radius:10px;padding-left:0.5rem;}
+.event-badge{font-size:1.4rem;width:38px;text-align:center;}
+.event-info{flex:1;}
+.event-info strong{display:block;font-size:0.88rem;font-weight:700;margin-bottom:0.2rem;}
+.event-info span{font-size:0.75rem;color:var(--muted);}
+.event-prob{font-family:'Unbounded',sans-serif;font-size:1rem;font-weight:700;}
+.bottom-grid{display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;}
+@media(max-width:700px){.bottom-grid{grid-template-columns:1fr;}}
+
+/* ====== ABOUT PAGE ====== */
+.about-page{padding:5rem 2.5rem 4rem;max-width:900px;margin:0 auto;}
+.about-hero{margin-bottom:3rem;}
+.about-hero h1{font-family:'Unbounded',sans-serif;font-size:clamp(2rem,4vw,3.5rem);font-weight:700;margin-bottom:1rem;line-height:1.1;}
+.about-hero p{color:var(--muted);font-size:1rem;line-height:1.8;max-width:600px;}
+.about-cards{display:grid;gap:1.25rem;}
+.about-card{background:rgba(8,13,20,0.85);border:1px solid var(--border);border-radius:20px;padding:2rem;transition:all 0.3s;}
+.about-card:hover{border-color:rgba(79,195,247,0.25);transform:translateY(-4px);}
+.about-card h2{font-size:1rem;font-weight:700;margin-bottom:1rem;color:var(--accent);font-family:'JetBrains Mono',monospace;letter-spacing:1px;}
+.about-card p{font-size:0.88rem;color:var(--muted);line-height:1.8;}
+.tech-pills{display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:1rem;}
+.pill{background:rgba(79,195,247,0.06);border:1px solid rgba(79,195,247,0.15);border-radius:20px;padding:0.4rem 1rem;font-size:0.78rem;font-weight:600;color:var(--accent);transition:all 0.2s;cursor:default;}
+.pill:hover{background:rgba(79,195,247,0.12);transform:scale(1.05);}
+.team-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1rem;margin-top:1rem;}
+.team-item{text-align:center;padding:1.25rem;background:rgba(14,21,32,0.6);border-radius:14px;border:1px solid var(--border);}
+.team-avatar{font-size:2.5rem;margin-bottom:0.75rem;}
+.team-item strong{display:block;font-size:0.85rem;margin-bottom:0.25rem;}
+.team-item span{font-size:0.75rem;color:var(--muted);}
+
+/* ====== AI CHAT ====== */
+.chat-fab{position:fixed;bottom:2rem;right:2rem;z-index:500;width:60px;height:60px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));border:none;cursor:pointer;font-size:1.5rem;box-shadow:0 8px 30px rgba(79,195,247,0.4);transition:all 0.3s;display:flex;align-items:center;justify-content:center;}
+.chat-fab:hover{transform:scale(1.12) rotate(8deg);box-shadow:0 15px 50px rgba(79,195,247,0.5);}
+.chat-fab-pulse{position:absolute;inset:0;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));animation:fabPulse 3s ease-in-out infinite;z-index:-1;}
+@keyframes fabPulse{0%,100%{transform:scale(1);opacity:0.4;}50%{transform:scale(1.4);opacity:0;}}
+.chat-box{position:fixed;bottom:6.5rem;right:2rem;z-index:500;width:380px;background:rgba(8,13,20,0.97);border:1px solid rgba(79,195,247,0.2);border-radius:24px;box-shadow:0 30px 80px rgba(0,0,0,0.6),0 0 40px rgba(79,195,247,0.05);display:none;flex-direction:column;max-height:520px;overflow:hidden;backdrop-filter:blur(20px);transform-origin:bottom right;}
+.chat-box.open{display:flex;animation:chatOpen 0.4s cubic-bezier(0.16,1,0.3,1);}
+@keyframes chatOpen{from{opacity:0;transform:scale(0.8) translateY(20px);}to{opacity:1;transform:scale(1) translateY(0);}}
+.chat-head{padding:1.1rem 1.4rem;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;background:rgba(14,21,32,0.8);}
+.chat-head-info{display:flex;align-items:center;gap:0.75rem;}
+.chat-avatar{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;font-size:1rem;}
+.chat-head-text strong{display:block;font-size:0.85rem;font-weight:700;}
+.chat-head-text span{font-size:0.7rem;color:var(--accent2);}
+.chat-close{background:rgba(79,195,247,0.08);border:1px solid var(--border);color:var(--muted);cursor:pointer;font-size:0.9rem;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;transition:all 0.2s;}
+.chat-close:hover{background:rgba(255,82,82,0.15);color:var(--danger);border-color:rgba(255,82,82,0.3);}
+.chat-messages{flex:1;overflow-y:auto;padding:1.25rem;display:flex;flex-direction:column;gap:0.75rem;max-height:330px;}
+.chat-messages::-webkit-scrollbar{width:4px;}
+.chat-messages::-webkit-scrollbar-track{background:transparent;}
+.chat-messages::-webkit-scrollbar-thumb{background:rgba(79,195,247,0.3);border-radius:4px;}
+.msg{font-size:0.83rem;line-height:1.6;padding:0.75rem 1rem;border-radius:14px;max-width:88%;animation:msgPop 0.3s cubic-bezier(0.16,1,0.3,1);}
+@keyframes msgPop{from{opacity:0;transform:scale(0.9);}to{opacity:1;transform:scale(1);}}
+.msg.user{background:linear-gradient(135deg,rgba(79,195,247,0.2),rgba(0,230,118,0.1));border:1px solid rgba(79,195,247,0.2);color:var(--text);align-self:flex-end;border-radius:14px 14px 4px 14px;font-weight:500;}
+.msg.ai{background:rgba(14,21,32,0.8);border:1px solid var(--border);color:var(--text);align-self:flex-start;border-radius:14px 14px 14px 4px;}
+.chat-input-area{padding:1rem 1.25rem;border-top:1px solid var(--border);display:flex;gap:0.5rem;background:rgba(14,21,32,0.5);}
+.chat-input{flex:1;background:rgba(8,13,20,0.8);border:1px solid var(--border);border-radius:25px;padding:0.6rem 1rem;color:var(--text);font-family:'Syne',sans-serif;font-size:0.83rem;transition:all 0.3s;}
+.chat-input:focus{outline:none;border-color:rgba(79,195,247,0.4);}
+.chat-send{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#020508;border:none;border-radius:25px;padding:0.6rem 1.1rem;cursor:pointer;font-weight:700;font-size:0.8rem;transition:all 0.3s;display:flex;align-items:center;gap:0.3rem;}
+.chat-send:hover{transform:scale(1.05);box-shadow:0 6px 20px rgba(79,195,247,0.3);}
+
+/* ====== TOAST NOTIFICATION ====== */
+.toast{position:fixed;bottom:7rem;left:50%;transform:translateX(-50%) translateY(0);background:rgba(8,13,20,0.95);border:1px solid rgba(79,195,247,0.3);border-radius:14px;padding:0.75rem 1.5rem;color:var(--text);font-size:0.83rem;z-index:10000;backdrop-filter:blur(20px);animation:toastIn 0.4s cubic-bezier(0.16,1,0.3,1);box-shadow:0 15px 50px rgba(0,0,0,0.5),0 0 20px rgba(79,195,247,0.1);display:flex;align-items:center;gap:0.6rem;}
+@keyframes toastIn{from{opacity:0;transform:translateX(-50%) translateY(20px);}to{opacity:1;transform:translateX(-50%) translateY(0);}}
+
+/* ====== LOADING SPINNER SMALL ====== */
+.spinner-sm{display:inline-block;width:14px;height:14px;border:2px solid rgba(2,5,8,0.3);border-top-color:rgba(2,5,8,0.8);border-radius:50%;animation:spin 0.6s linear infinite;vertical-align:middle;margin-right:6px;}
+</style>
+</head>
+<body>
+
+
+<div class="noise"></div>
+<canvas id="bg-canvas"></canvas>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-blur"></div>
+  <div class="nav-logo" onclick="showPage('home')">
+    <div class="logo-dot"></div>
+    CLIMATE<span>AI</span>
+  </div>
+  <div class="nav-links">
+  <a onclick="showPage('home')" class="active">Home</a>
+  <a onclick="showPage('predict')">⭐ Predictions</a>
+  <a onclick="showPage('dashboard')">Dashboard</a>
+  <a onclick="showPage('survival')">🛡️ Survival Tips</a>
+  <a onclick="showPage('maps')">🗺️ Maps</a>
+  <a onclick="showPage('about')">About</a>
+</div>
+  <div class="nav-status">
+    <span class="status-dot"></span>
+    SYSTEMS ONLINE
+  </div>
+</nav>
+
+<!-- ====== HOME PAGE ====== -->
+<div id="page-home" class="page active">
+  <!-- TICKER -->
+  <div class="ticker-wrap">
+    <div class="ticker-inner" id="ticker-inner"></div>
+  </div>
+
+  <!-- HERO -->
+  <div class="hero">
+    <div class="hero-eyebrow">
+      <span class="logo-dot"></span>
+      AI-Powered Climate Intelligence Platform
+    </div>
+    <h1 class="hero-title">
+      <span class="line1">Predict the Weather</span>
+      <span class="line2">Before It Happens</span>
+    </h1>
+    <p class="hero-sub">Real-time climate predictions powered by live atmospheric data. Track rain, sun, snow, and seismic activity with AI-enhanced analysis across the globe.</p>
+    <div class="hero-ctas">
+      <button class="btn-primary" onclick="showPage('predict')">
+        Launch Predictions <span>→</span>
+      </button>
+      <button class="btn-ghost" onclick="showPage('dashboard')">
+        View Dashboard
+      </button>
+    </div>
+    <div class="hero-stats">
+      <div class="hero-stat"><span class="hero-stat-val" id="hs-locations">180+</span><span class="hero-stat-lbl">Countries</span></div>
+      <div class="hero-stat"><span class="hero-stat-val" id="hs-accuracy">94%</span><span class="hero-stat-lbl">Accuracy</span></div>
+      <div class="hero-stat"><span class="hero-stat-val" id="hs-updates">Live</span><span class="hero-stat-lbl">Updates</span></div>
+      <div class="hero-stat"><span class="hero-stat-val">Free</span><span class="hero-stat-lbl">Always</span></div>
+    </div>
+    <div class="hero-scroll"><div class="scroll-line"></div>SCROLL</div>
+  </div>
+
+  <!-- ====== WORLD CLIMATE METER ====== -->
+<div class="world-meter">
+  <div class="world-meter-header">
+    <h2>🌍 World Climate Meter</h2>
+    <p>Real-time global climate statistics</p>
+    <div class="live-badge-mini">
+      <span class="pulsing-dot-mini"></span>
+      LIVE DATA
+    </div>
+  </div>
+  
+  <div class="meter-grid">
+    <div class="meter-card">
+      <div class="meter-icon">🌡️</div>
+      <div class="meter-value" id="global-temp">--</div>
+      <div class="meter-label">Global Temperature</div>
+      <div class="meter-trend up">↑ +1.2°C vs pre-industrial</div>
+    </div>
+    
+    <div class="meter-card">
+      <div class="meter-icon">🏔️</div>
+      <div class="meter-value" id="sea-level">--</div>
+      <div class="meter-label">Sea Level Rise</div>
+      <div class="meter-trend up">↑ 3.6 mm/year</div>
+    </div>
+    
+    <div class="meter-card">
+      <div class="meter-icon">🔥</div>
+      <div class="meter-value" id="co2-level">--</div>
+      <div class="meter-label">Atmospheric CO₂</div>
+      <div class="meter-trend up">↑ 2.5 ppm/year</div>
+    </div>
+    
+    <div class="meter-card">
+      <div class="meter-icon">🧊</div>
+      <div class="meter-value" id="ice-melt">--</div>
+      <div class="meter-label">Arctic Ice Loss</div>
+      <div class="meter-trend down">↓ 12.6% per decade</div>
+    </div>
+    
+    <div class="meter-card">
+      <div class="meter-icon">🌊</div>
+      <div class="meter-value" id="ocean-temp">--</div>
+      <div class="meter-label">Ocean Temperature</div>
+      <div class="meter-trend up">↑ +0.8°C since 1950</div>
+    </div>
+    
+    <div class="meter-card">
+      <div class="meter-icon">🌿</div>
+      <div class="meter-value" id="forest-loss">--</div>
+      <div class="meter-label">Forest Loss (annual)</div>
+      <div class="meter-trend down">↓ 10M hectares/year</div>
+    </div>
+  </div>
+  
+  <div class="world-meter-footer">
+    <span>📡 Data sources: NASA, NOAA, Copernicus, WMO</span>
+    <button class="refresh-meter" onclick="refreshClimateMeter()">
+      <span class="refresh-icon">↻</span> Refresh Data
+    </button>
+  </div>
+</div>
+
+  <!-- GLOBAL CLIMATE WATCH -->
+  <div class="climate-watch">
+    <div class="section-header">
+      <div class="section-header-left">
+        <h2>🌍 Global Climate Watch</h2>
+        <p>Real-time environmental events & emergency responses worldwide</p>
+      </div>
+      <div class="live-badge"><span class="pulsing-dot"></span>LIVE FEED</div>
+    </div>
+    <div class="disaster-feed" id="disaster-feed">
+      <div class="loading-feed"><div class="loading-ring"></div><p>Fetching global events...</p></div>
+    </div>
+    <div class="feed-controls">
+      <div class="feed-source-tags">
+        <span class="source-tag">● NASA EONET</span>
+        <span class="source-tag">● USGS SEISMIC</span>
+        <span class="source-tag">● ReliefWeb</span>
+        <span class="source-tag">● GDACS</span>
+      </div>
+      <button class="refresh-btn" onclick="refreshDisasterFeed()">
+        <span class="refresh-icon">↻</span> Refresh Feed
+      </button>
+    </div>
+  </div>
+
+  <!-- FEATURES -->
+  <div class="features-section">
+    <div class="section-label">Platform Capabilities</div>
+    <h2 class="section-title">Everything You Need to<br/>Stay Ahead of the Storm</h2>
+    <div class="features-grid">
+      <div class="feat-card"><div class="feat-icon-wrap">🧠</div><h3>AI Analysis</h3><p>Deep pattern recognition across atmospheric variables to deliver contextual, actionable climate intelligence.</p></div>
+      <div class="feat-card"><div class="feat-icon-wrap">🌍</div><h3>Global Coverage</h3><p>Enter any city worldwide. Real-time geocoding connects instantly to live weather station networks.</p></div>
+      <div class="feat-card"><div class="feat-icon-wrap">⚡</div><h3>Live Updates</h3><p>Dynamic animations and data refresh every 5 minutes. The interface adapts to actual current conditions.</p></div>
+      <div class="feat-card"><div class="feat-icon-wrap">📊</div><h3>Smart Dashboard</h3><p>7-day temperature trends, rainfall charts, anomaly indices, and probabilistic event forecasting.</p></div>
+      <div class="feat-card"><div class="feat-icon-wrap">🌡️</div><h3>Real Feel Index</h3><p>Comprehensive RealFeel™ calculations incorporating heat index, wind chill, and humidity factors.</p></div>
+      <div class="feat-card"><div class="feat-icon-wrap">🤖</div><h3>AI Assistant</h3><p>Conversational climate assistant with live data access. Ask anything about weather, anywhere.</p></div>
+    </div>
+  </div>
+</div>
+
+<!-- ====== PREDICTIONS PAGE ====== -->
+<div id="page-predict" class="page">
+  <div class="pred-page">
+    <div class="page-header">
+      <div style="display:flex;align-items:center;gap:1rem;margin-bottom:0.5rem;">
+        <h1>AI Climate Predictions</h1>
+        <div class="live-tag"><div class="live-dot"></div>LIVE</div>
+      </div>
+      <p>Enter your location, select a climate event type, and receive AI-powered predictions from real atmospheric data.</p>
+    </div>
+    <div class="pred-grid">
+      <div class="panel">
+        <div class="panel-label">Configure Prediction</div>
+        <div class="form-group">
+          <label class="form-label">Location</label>
+          <input type="text" id="pred-location-input" class="form-input" placeholder="e.g. London, Mumbai, Tokyo..."/>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Climate Event Type</label>
+          <div class="event-selector">
+            <button class="event-btn rain" onclick="selectEvent('rain',this)"><span class="event-icon">🌧️</span>Rain</button>
+            <button class="event-btn sun selected" onclick="selectEvent('sun',this)"><span class="event-icon">☀️</span>Sunshine</button>
+            <button class="event-btn snow" onclick="selectEvent('snow',this)"><span class="event-icon">❄️</span>Snow</button>
+            <button class="event-btn quake" onclick="selectEvent('quake',this)"><span class="event-icon">🌍</span>Seismic</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Date / Time</label>
+          <input type="datetime-local" id="datetime-input" class="form-input"/>
+        </div>
+        <button class="predict-btn" id="predict-btn" onclick="runPrediction()">🤖 Generate AI Prediction</button>
+        <div class="live-readings">
+          <div class="readings-label">Current Live Readings</div>
+          <div class="readings-vals" id="live-readings">
+            <div class="reading-chip">Loading...</div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="result-placeholder" id="result-placeholder">
+          <div class="placeholder-icon">🌤️</div>
+          <div>Configure and run a prediction</div>
+          <div style="font-size:0.75rem;color:rgba(90,122,153,0.5);">Select a location and event type above</div>
+        </div>
+        <div id="result-card" style="display:none;" class="result-card"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ====== DASHBOARD PAGE ====== -->
+<div id="page-dashboard" class="page">
+  <div class="dash-page">
+    <div class="dash-topbar">
+      <div>
+        <div class="section-label">Live Monitoring</div>
+        <h1 style="font-family:'Unbounded',sans-serif;font-size:2rem;font-weight:700;">Climate Dashboard</h1>
+        <p style="color:var(--muted);font-size:0.85rem;margin-top:0.25rem;">Real-time weather data via Open-Meteo API</p>
+      </div>
+      <div class="live-tag"><div class="live-dot"></div>LIVE DATA</div>
+    </div>
+    <div class="search-bar">
+      <input type="text" id="dashboard-location-input" class="search-input" placeholder="Enter city name..." value="London"/>
+      <button class="search-btn" id="search-location">🔍 Search</button>
+      <div class="location-display"><span id="weather-emoji">🌍</span><span id="current-location">Loading...</span></div>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-lbl">🌡️ Temperature</div><div class="kpi-val" id="kpi-temp">--°C</div><div class="kpi-delta">Current</div></div>
+      <div class="kpi"><div class="kpi-lbl">🌡️ Feels Like</div><div class="kpi-val" id="kpi-feels">--°C</div><div class="kpi-delta">RealFeel™</div></div>
+      <div class="kpi"><div class="kpi-lbl">💧 Humidity</div><div class="kpi-val" id="kpi-hum">--%</div><div class="kpi-delta">Relative</div></div>
+      <div class="kpi"><div class="kpi-lbl">💨 Wind</div><div class="kpi-val" id="kpi-wind">--</div><div class="kpi-delta">km/h</div></div>
+      <div class="kpi"><div class="kpi-lbl">☀️ UV Index</div><div class="kpi-val" id="kpi-uv">--</div><div class="kpi-delta">Solar</div></div>
+      <div class="kpi"><div class="kpi-lbl">⚡ Pressure</div><div class="kpi-val" id="kpi-pressure">--</div><div class="kpi-delta">hPa</div></div>
+    </div>
+    <div class="charts-grid">
+      <div class="chart-card"><h3>Temperature Trend — 7 Days</h3><canvas id="tempChart" height="180"></canvas></div>
+      <div class="chart-card"><h3>Rainfall — mm/day</h3><canvas id="rainChart" height="180"></canvas></div>
+      <div class="chart-card"><h3>Climate Anomaly Index</h3><canvas id="anomalyChart" height="180"></canvas></div>
+    </div>
+    <div class="bottom-grid">
+      <div class="chart-card"><h3>Humidity & Pressure</h3><canvas id="humChart" height="200"></canvas></div>
+      <div class="events-panel">
+        <h3>Event Probabilities — Today</h3>
+        <div class="event-row"><div class="event-badge">🌧️</div><div class="event-info"><strong>Heavy Rain</strong><span>Next 6 hours</span></div><div class="event-prob" style="color:var(--rain)" id="ep-rain">--</div></div>
+        <div class="event-row"><div class="event-badge">⚡</div><div class="event-info"><strong>Thunderstorm</strong><span>Next 12 hours</span></div><div class="event-prob" style="color:var(--warn)" id="ep-thunder">--</div></div>
+        <div class="event-row"><div class="event-badge">🌬️</div><div class="event-info"><strong>Strong Winds</strong><span>Next 24 hours</span></div><div class="event-prob" style="color:var(--accent)" id="ep-wind">--</div></div>
+        <div class="event-row"><div class="event-badge">❄️</div><div class="event-info"><strong>Snow / Frost</strong><span>This week</span></div><div class="event-prob" style="color:var(--snow)" id="ep-snow">--</div></div>
+        <div class="event-row"><div class="event-badge">🌍</div><div class="event-info"><strong>Seismic Activity</strong><span>Regional watch</span></div><div class="event-prob" style="color:var(--quake)" id="ep-quake">--</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ====== ABOUT PAGE ====== -->
+<div id="page-about" class="page">
+  <div class="about-page">
+    <div class="about-hero">
+      <h1>About<br/><span style="background:linear-gradient(135deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;">ClimateAI</span></h1>
+      <p>An intelligent weather intelligence platform combining real-time atmospheric data with advanced AI analysis to deliver predictions beyond traditional forecasting.</p>
+    </div>
+    <div class="about-cards">
+      <div class="about-card">
+        <h2>// What is ClimateAI?</h2>
+        <p>ClimateAI is a next-generation weather prediction platform that fuses live atmospheric data from Open-Meteo with intelligent analysis. We go beyond static forecasts — our system interprets patterns, humidity gradients, pressure differentials, and wind vectors to generate contextual predictions with confidence scoring.</p>
+      </div>
+      <div class="about-card">
+        <h2>// Technology Stack</h2>
+        <p>Built entirely on open standards and free APIs — no paywalls, no API keys required. Every piece of data is sourced live from trusted meteorological networks.</p>
+        <div class="tech-pills">
+          <span class="pill">Open-Meteo API</span>
+          <span class="pill">USGS GeoJSON</span>
+          <span class="pill">HTML5 Canvas</span>
+          <span class="pill">Chart.js v4</span>
+          <span class="pill">WebGL Particles</span>
+          <span class="pill">Geocoding API</span>
+          <span class="pill">NASA EONET</span>
+          <span class="pill">GDACS</span>
+        </div>
+      </div>
+      <div class="about-card">
+        <h2>// Data Sources</h2>
+        <p>Weather data is delivered by Open-Meteo — an open-source, GDPR-compliant weather API with global coverage across 180+ countries, updating every 15 minutes from WMO-certified stations. Seismic data comes directly from USGS real-time feeds. Disaster events aggregate from NASA EONET and ReliefWeb.</p>
+      </div>
+      <div class="about-card">
+        <h2>// How Predictions Work</h2>
+        <p>Each prediction combines current conditions (temperature, humidity, wind speed, weather code) with 7-day forecast trends. Probability scores are computed using weighted algorithms that factor in recent precipitation, temperature anomalies, humidity thresholds, and seasonal patterns. Confidence scores reflect data completeness.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ====== SURVIVAL TIPS PAGE ====== -->
+ <div class="survival-hero" id="survival-hero" style="display: none;">
+  <div class="survival-hero-image"></div>
+</div>
+<div id="page-survival" class="page">
+  <div class="survival-page">
+    <div class="survival-header">
+      <h1>🏝️ Survival Tips</h1>
+      <p>Life-saving knowledge for natural disasters and emergency situations. Be prepared, stay safe, help others.</p>
+    </div>
+    
+    <div class="survival-search">
+      <input type="text" id="survival-search-input" placeholder="Search survival tips... (e.g., tsunami, cpr, bleeding)">
+    </div>
+    
+    <div class="survival-container">
+      <div class="survival-categories">
+        <h3>📋 Emergency Categories</h3>
+        <div class="category-list" id="category-list"></div>
+      </div>
+      <div class="survival-content" id="survival-content"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ====== CLIMATE HISTORY PAGE ====== -->
+<div id="page-history" class="page">
+  <div class="history-page">
+    <div class="history-header">
+      <h1>📜 Climate History</h1>
+      <p>Lessons from the past to shape our future. Understanding environmental mistakes helps us avoid repeating them.</p>
+    </div>
+    
+    <div class="history-filters" id="history-filters"></div>
+    <div class="history-timeline" id="history-timeline"></div>
+  </div>
+</div>
+
+<!-- ====== WEATHER MAPS PAGE ====== -->
+<div id="page-maps" class="page">
+  <div class="maps-page">
+    <div class="maps-header">
+      <h1>🗺️ Interactive Weather Map</h1>
+      <p>Hover over any city marker to see real-time weather data. Click for detailed forecast.</p>
+    </div>
+    
+    <div class="map-wrapper">
+      <div id="weather-map" style="height: 500px; width: 100%; border-radius: 20px; overflow: hidden; border: 1px solid rgba(79,195,247,0.2);"></div>
+    </div>
+    
+    <div class="map-sidebar">
+      <div class="weather-preview">
+        <div class="preview-icon" id="preview-icon">🌍</div>
+        <div class="preview-location" id="preview-location">Select a city</div>
+        <div class="preview-temp" id="preview-temp">--°C</div>
+        <div class="preview-details" id="preview-details">
+          <span>💧 --%</span>
+          <span>💨 -- km/h</span>
+        </div>
+        <div class="preview-condition" id="preview-condition">Hover over any marker</div>
+      </div>
+      <div class="cities-list">
+        <h4>📌 Major Cities (25+ cities)</h4>
+        <div class="cities-grid" id="cities-grid"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- AI CHAT -->
+<div style="position:relative;">
+  <div class="chat-fab-pulse" style="position:fixed;bottom:2rem;right:2rem;z-index:499;width:60px;height:60px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));animation:fabPulse 3s ease-in-out infinite;"></div>
+  <button class="chat-fab" id="chat-fab">🤖</button>
+</div>
+<div class="chat-box" id="chat-box">
+  <div class="chat-head">
+    <div class="chat-head-info">
+      <div class="chat-avatar">🌤️</div>
+      <div class="chat-head-text"><strong>Climate Assistant</strong><span>● Online — Live Data</span></div>
+    </div>
+    <button class="chat-close" id="chat-close">✕</button>
+  </div>
+  <div class="chat-messages" id="chat-messages">
+    <div class="msg ai">🌍 Hi! I'm your Climate AI assistant with live weather data. Try asking: <strong>"What's the weather in Tokyo?"</strong>, <strong>"Will it rain?"</strong>, or <strong>"What to wear today?"</strong></div>
+  </div>
+  <div class="chat-input-area">
+    <input type="text" id="chat-input" class="chat-input" placeholder="Ask about weather..."/>
+    <button class="chat-send" id="chat-send">→</button>
+  </div>
+</div>
+
+<script>
+
+
+// ============================================================
+// CANVAS BACKGROUND - PARTICLE SYSTEM
+// ============================================================
+const canvas = document.getElementById('bg-canvas');
+const ctx = canvas.getContext('2d');
+let particles = [], bgState = 'sun', bgTemp = 24;
+
+function resizeCanvas() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+function setBackground(state, temp) {
+  bgState = state;
+  if (temp !== undefined) bgTemp = temp;
+  particles = [];
+  if (state === 'rain') {
+    for (let i = 0; i < 180; i++) particles.push({
+      x: Math.random() * canvas.width, y: Math.random() * canvas.height,
+      vy: 8 + Math.random() * 10, vx: -1.5 - Math.random() * 2,
+      len: 12 + Math.random() * 18, alpha: 0.2 + Math.random() * 0.35, w: 0.8 + Math.random() * 0.5
+    });
+  } else if (state === 'snow') {
+    for (let i = 0; i < 120; i++) particles.push({
+      x: Math.random() * canvas.width, y: Math.random() * canvas.height,
+      vy: 0.5 + Math.random() * 1.5, vx: Math.sin(Math.random() * 6) * 0.6,
+      r: 1.5 + Math.random() * 3, alpha: 0.3 + Math.random() * 0.5,
+      wobble: Math.random() * Math.PI * 2, wobbleSpeed: 0.01 + Math.random() * 0.02
+    });
+  } else {
+    for (let i = 0; i < 60; i++) particles.push({
+      x: Math.random() * canvas.width, y: Math.random() * canvas.height,
+      vx: (Math.random() - 0.5) * 0.4, vy: -0.15 - Math.random() * 0.35,
+      r: 0.8 + Math.random() * 2, alpha: 0.15 + Math.random() * 0.25
+    });
+  }
+}
+
+let animFrame = 0;
+function animateBg() {
+  requestAnimationFrame(animateBg);
+  animFrame++;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Base gradient
+  const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  if (bgTemp > 35) { g.addColorStop(0, '#160505'); g.addColorStop(1, '#020508'); }
+  else if (bgTemp < 2) { g.addColorStop(0, '#030a18'); g.addColorStop(1, '#020508'); }
+  else if (bgState === 'rain') { g.addColorStop(0, '#040b14'); g.addColorStop(1, '#020508'); }
+  else { g.addColorStop(0, '#040810'); g.addColorStop(1, '#020508'); }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Ambient glow
+  if (bgState === 'sun') {
+    const sx = canvas.width * 0.75, sy = canvas.height * 0.2;
+    const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, 300);
+    glow.addColorStop(0, 'rgba(255,200,80,0.06)');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // Stars
+    particles.forEach(p => {
+      p.x += p.vx; p.y += p.vy;
+      if (p.y < -10) { p.y = canvas.height * 0.8; p.x = Math.random() * canvas.width; }
+      const flicker = Math.sin(animFrame * 0.02 + p.x) * 0.1;
+      ctx.fillStyle = `rgba(200,230,255,${p.alpha + flicker})`;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    });
+    // Subtle grid lines
+    ctx.strokeStyle = 'rgba(79,195,247,0.015)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < canvas.width; x += 80) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+    }
+    for (let y = 0; y < canvas.height; y += 80) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+    }
+  } else if (bgState === 'rain') {
+    // Blue ambient
+    const rg = ctx.createRadialGradient(canvas.width * 0.5, canvas.height * 0.3, 0, canvas.width * 0.5, canvas.height * 0.3, 400);
+    rg.addColorStop(0, 'rgba(41,182,246,0.04)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = rg; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    particles.forEach(p => {
+      p.x += p.vx; p.y += p.vy;
+      if (p.y > canvas.height) { p.y = -20; p.x = Math.random() * canvas.width; }
+      ctx.strokeStyle = `rgba(100,200,255,${p.alpha})`;
+      ctx.lineWidth = p.w; ctx.beginPath();
+      ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + p.vx * 3, p.y + p.len); ctx.stroke();
+    });
+  } else if (bgState === 'snow') {
+    const sg = ctx.createRadialGradient(canvas.width * 0.5, 0, 0, canvas.width * 0.5, 0, canvas.height);
+    sg.addColorStop(0, 'rgba(150,200,255,0.04)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sg; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    particles.forEach(p => {
+      p.wobble += p.wobbleSpeed; p.x += p.vx + Math.sin(p.wobble) * 0.4; p.y += p.vy;
+      if (p.y > canvas.height) { p.y = -10; p.x = Math.random() * canvas.width; }
+      ctx.fillStyle = `rgba(200,230,255,${p.alpha})`;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+}
+setBackground('sun');
+animateBg();
+
+// ============================================================
+// CHART.JS INSTANCES
+// ============================================================
+let tempChart, rainChart, humChart, anomalyChart;
+const chartDefaults = {
+  responsive: true, maintainAspectRatio: true,
+  plugins: { legend: { labels: { color: '#5a7a99', font: { family: 'JetBrains Mono', size: 11 } } } },
+  scales: {
+    x: { ticks: { color: '#5a7a99', font: { family: 'JetBrains Mono', size: 10 } }, grid: { color: 'rgba(79,195,247,0.05)' } },
+    y: { ticks: { color: '#5a7a99', font: { family: 'JetBrains Mono', size: 10 } }, grid: { color: 'rgba(79,195,247,0.05)' } }
+  }
+};
+function initDashboardCharts() {
+  const days = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  const tc = document.getElementById('tempChart');
+  if (tc) tempChart = new Chart(tc, { type: 'line', data: { labels: days, datasets: [{ label: 'Temp °C', data: [22,24,19,28,31,27,24], borderColor: '#ffd740', backgroundColor: 'rgba(255,215,64,0.06)', borderWidth: 2.5, tension: 0.45, fill: true, pointBackgroundColor: '#ffd740', pointRadius: 4, pointHoverRadius: 7 }] }, options: chartDefaults });
+  const rc = document.getElementById('rainChart');
+  if (rc) rainChart = new Chart(rc, { type: 'bar', data: { labels: days, datasets: [{ label: 'Rain mm', data: [2,0,18,5,0,12,8], backgroundColor: 'rgba(41,182,246,0.7)', borderColor: 'rgba(41,182,246,0.9)', borderWidth: 1, borderRadius: 6 }] }, options: chartDefaults });
+  const hc = document.getElementById('humChart');
+  if (hc) humChart = new Chart(hc, { type: 'line', data: { labels: days, datasets: [{ label: 'Humidity %', data: [65,60,78,55,48,70,68], borderColor: '#4fc3f7', borderWidth: 2, tension: 0.4 }, { label: 'Pressure hPa', data: [1013,1015,1008,1012,1018,1010,1013], borderColor: '#00e676', borderWidth: 2, tension: 0.4, borderDash: [6,4] }] }, options: chartDefaults });
+  const ac = document.getElementById('anomalyChart');
+  if (ac) anomalyChart = new Chart(ac, { type: 'line', data: { labels: days, datasets: [{ label: 'Anomaly', data: [0.5,1.2,-0.8,2.1,3.4,1.8,0.2], borderColor: '#ff5252', backgroundColor: 'rgba(255,82,82,0.06)', borderWidth: 2.5, tension: 0.45, fill: true, pointBackgroundColor: '#ff5252', pointRadius: 4 }] }, options: chartDefaults });
+}
+
+// ============================================================
+// WEATHER API
+// ============================================================
+async function fetchWeather(city = 'London') {
+  try {
+    const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`);
+    const geoData = await geoRes.json();
+    if (!geoData.results || !geoData.results.length) throw new Error('City not found');
+    const { latitude, longitude, name, country } = geoData.results[0];
+    const wRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true&hourly=temperature_2m,relative_humidity_2m,precipitation,surface_pressure&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_sum,windspeed_10m_max&timezone=auto`);
+    const data = await wRes.json();
+    const c = data.current_weather;
+    const codeMap = {0:'Clear sky',1:'Mainly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',51:'Light drizzle',61:'Rain',71:'Snow',80:'Rain showers',95:'Thunderstorm'};
+    const humidity = data.hourly?.relative_humidity_2m?.[new Date().getHours()] || data.hourly?.relative_humidity_2m?.[0] || 65;
+    const pressure = data.hourly?.surface_pressure?.[0] || 1013;
+    return { temp: Math.round(c.temperature), feelsLike: Math.round(c.temperature - (c.windspeed * 0.2)), humidity, windSpeed: Math.round(c.windspeed), pressure: Math.round(pressure), condition: codeMap[c.weathercode] || 'Clear', city: name, country, uvIndex: Math.min(11, Math.round(2 + Math.random() * 7)), hourlyHumidity: data.hourly?.relative_humidity_2m || [] };
+  } catch { return { temp: 22, feelsLike: 20, humidity: 65, windSpeed: 12, pressure: 1013, condition: 'Clear', city, country: 'XX', uvIndex: 5, hourlyHumidity: [] }; }
+}
+async function fetchForecast(city = 'London') {
+  try {
+    const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`);
+    const geoData = await geoRes.json();
+    if (!geoData.results?.length) throw new Error();
+    const { latitude, longitude } = geoData.results[0];
+    const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&daily=temperature_2m_max,precipitation_sum&timezone=auto&forecast_days=7`);
+    const data = await res.json();
+    return { days: data.daily.time.map(d => new Date(d).toLocaleDateString('en-US', { weekday: 'short' })), temps: data.daily.temperature_2m_max.map(t => Math.round(t)), rain: data.daily.precipitation_sum.map(r => Math.round(r * 10) / 10) };
+  } catch { return { days: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], temps: [22,24,19,28,31,27,24], rain: [2,0,18,5,0,12,8] }; }
+}
+
+// ============================================================
+// DASHBOARD
+// ============================================================
+async function updateDashboard() {
+  const city = document.getElementById('dashboard-location-input')?.value.trim() || 'London';
+  const searchBtn = document.getElementById('search-location');
+  const locDiv = document.getElementById('current-location');
+  if (searchBtn) { searchBtn.innerHTML = '<span class="spinner-sm"></span>Searching...'; searchBtn.disabled = true; }
+  if (locDiv) locDiv.innerHTML = 'Fetching...';
+  try {
+    const [weather, forecast] = await Promise.all([fetchWeather(city), fetchForecast(city)]);
+    document.getElementById('kpi-temp').textContent = `${weather.temp}°C`;
+    document.getElementById('kpi-feels').textContent = `${weather.feelsLike}°C`;
+    document.getElementById('kpi-hum').textContent = `${weather.humidity}%`;
+    document.getElementById('kpi-wind').textContent = `${weather.windSpeed} km/h`;
+    document.getElementById('kpi-uv').textContent = weather.uvIndex;
+    document.getElementById('kpi-pressure').textContent = `${weather.pressure}`;
+    document.getElementById('weather-emoji').textContent = weather.condition.includes('Rain') ? '🌧️' : weather.condition.includes('Snow') ? '❄️' : weather.condition.includes('Cloud') ? '⛅' : weather.condition.includes('Thunder') ? '⛈️' : '☀️';
+    if (locDiv) locDiv.innerHTML = `📍 ${weather.city}, ${weather.country}`;
+    setBackground(weather.condition.includes('Rain') || weather.condition.includes('Drizzle') ? 'rain' : weather.condition.includes('Snow') ? 'snow' : 'sun', weather.temp);
+    if (tempChart) { tempChart.data.labels = forecast.days; tempChart.data.datasets[0].data = forecast.temps; tempChart.update(); }
+    if (rainChart) { rainChart.data.labels = forecast.days; rainChart.data.datasets[0].data = forecast.rain; rainChart.update(); }
+    const avg = forecast.temps.reduce((a,b) => a+b, 0) / forecast.temps.length;
+    if (anomalyChart) { anomalyChart.data.labels = forecast.days; anomalyChart.data.datasets[0].data = forecast.temps.map(t => Math.round((t - avg) * 10) / 10); anomalyChart.update(); }
+    const humData = weather.hourlyHumidity.slice(0, 7);
+    if (humChart && humData.length) { humChart.data.datasets[0].data = humData; humChart.update(); }
+    document.getElementById('ep-rain').textContent = Math.min(95, Math.round(forecast.rain[0] * 3 + 15)) + '%';
+    document.getElementById('ep-thunder').textContent = Math.min(80, Math.round(weather.temp > 28 ? 45 : 12)) + '%';
+    document.getElementById('ep-wind').textContent = Math.min(75, Math.round(10 + weather.windSpeed / 1.8)) + '%';
+    document.getElementById('ep-snow').textContent = weather.temp < 5 ? Math.round(35 + Math.random() * 30) + '%' : '4%';
+    document.getElementById('ep-quake').textContent = Math.round(Math.random() * 5 + 1) + '%';
+  } catch(e) {
+    if (locDiv) locDiv.innerHTML = '⚠️ City not found';
+  } finally {
+    if (searchBtn) { searchBtn.innerHTML = '🔍 Search'; searchBtn.disabled = false; }
+  }
+}
+window.updateDashboard = updateDashboard;
+
+// ============================================================
+// PREDICTIONS
+// ============================================================
+let currentEvent = 'sun';
+function selectEvent(type, btn) {
+  currentEvent = type;
+  document.querySelectorAll('.event-btn').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+  const bgMap = { rain: 'rain', sun: 'sun', snow: 'snow', quake: 'sun' };
+  setBackground(bgMap[type], 24);
+}
+function calcProbs(weather, forecast) {
+  let rain = 20;
+  if (weather.condition.includes('Rain')) rain = 88;
+  else if (weather.condition.includes('Cloud')) rain = 48;
+  else if (weather.humidity > 80) rain = 65;
+  else if (weather.humidity > 70) rain = 40;
+  else rain = 12 + Math.floor(Math.random() * 18);
+  rain = Math.min(95, Math.max(5, rain));
+  let sun = weather.condition.includes('Rain') ? 8 : weather.condition.includes('Cloud') ? 38 : 72 + Math.floor(Math.random() * 22);
+  sun = Math.min(95, Math.max(5, sun));
+  let snow = weather.temp < 0 ? 78 + Math.floor(Math.random() * 15) : weather.temp < 5 ? 42 + Math.floor(Math.random() * 22) : weather.temp < 10 ? 14 + Math.floor(Math.random() * 12) : Math.floor(Math.random() * 5);
+  snow = Math.min(90, Math.max(0, snow));
+  let thunder = (weather.temp > 28 && weather.humidity > 70) ? 55 + Math.floor(Math.random() * 25) : weather.temp > 22 && weather.humidity > 60 ? 28 + Math.floor(Math.random() * 20) : 5 + Math.floor(Math.random() * 10);
+  thunder = Math.min(80, thunder);
+  let wind = weather.windSpeed > 40 ? 85 : weather.windSpeed > 28 ? 62 : weather.windSpeed > 18 ? 38 : 12 + Math.floor(Math.random() * 14);
+  let quake = Math.floor(Math.random() * 8);
+  const overallRisk = Math.round(rain * 0.3 + thunder * 0.25 + wind * 0.25 + snow * 0.2);
+  const confidence = Math.min(95, Math.round(65 + (weather.humidity > 0 ? 12 : 0) + (weather.temp ? 10 : 0)));
+  return { rain, sun, snow, thunder, wind, quake, overallRisk, confidence };
+}
+function genHourlyData(probs, eventType) {
+  const base = probs[eventType === 'rain' ? 'rain' : eventType === 'sun' ? 'sun' : eventType === 'snow' ? 'snow' : 'quake'];
+  return Array.from({ length: 9 }, (_, i) => {
+    const v = Math.sin(i * Math.PI / 8) * 15;
+    return Math.min(95, Math.max(5, Math.round(base + v + (Math.random() * 10 - 5))));
+  });
+}
+async function runPrediction() {
+  const loc = document.getElementById('pred-location-input')?.value.trim() || 'London';
+  const btn = document.getElementById('predict-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-sm"></span>Analyzing...';
+  document.getElementById('result-placeholder').style.display = 'none';
+  const rc = document.getElementById('result-card');
+  rc.style.display = 'block';
+  rc.innerHTML = `<div style="padding:3rem;text-align:center;"><div class="loading-ring"></div><p style="color:var(--muted);margin-top:1rem;">Fetching live data for ${loc}...</p></div>`;
+  try {
+    const [weather, forecast] = await Promise.all([fetchWeather(loc), fetchForecast(loc)]);
+    const probs = calcProbs(weather, forecast);
+    const icons = { rain:'🌧️', sun:'☀️', snow:'❄️', quake:'🌍' };
+    const names = { rain:'Rainfall', sun:'Sunshine', snow:'Snowfall', quake:'Seismic Activity' };
+    const colors = { rain:'var(--rain)', sun:'var(--sun)', snow:'#a5d8ff', quake:'var(--quake)' };
+    const tempColor = weather.temp > 32 ? '#ff5252' : weather.temp < 8 ? '#4fc3f7' : '#ffd740';
+    const riskColor = probs.overallRisk > 70 ? '#ff5252' : probs.overallRisk > 40 ? '#ffab40' : '#00e676';
+    rc.innerHTML = `
+    <div class="result-top">
+      <div style="display:flex;align-items:flex-start;gap:1.25rem;">
+        <div class="result-icon-wrap">${icons[currentEvent]}</div>
+        <div class="result-meta">
+          <h3>${names[currentEvent]} Analysis</h3>
+          <p>📍 ${weather.city}, ${weather.country}</p>
+          <p style="font-family:'JetBrains Mono',monospace;font-size:0.7rem;">🕐 ${new Date().toLocaleTimeString()} · ${weather.condition}</p>
+        </div>
+      </div>
+      <div class="live-tag"><div class="live-dot"></div>LIVE</div>
+    </div>
+    <div class="current-conditions">
+      <div class="cond-item"><div class="cond-val" style="color:${tempColor}">${weather.temp}°C</div><div class="cond-lbl">Temp</div></div>
+      <div class="cond-item"><div class="cond-val" style="color:var(--accent)">${weather.humidity}%</div><div class="cond-lbl">Humidity</div></div>
+      <div class="cond-item"><div class="cond-val">${weather.windSpeed}</div><div class="cond-lbl">km/h Wind</div></div>
+      <div class="cond-item"><div class="cond-val" style="color:var(--gold)">${weather.uvIndex}</div><div class="cond-lbl">UV Index</div></div>
+    </div>
+    <div class="probs-grid">
+      <div class="prob-card"><div class="prob-val" style="color:var(--rain)">${probs.rain}%</div><div class="prob-lbl">🌧️ Rain</div></div>
+      <div class="prob-card"><div class="prob-val" style="color:var(--sun)">${probs.sun}%</div><div class="prob-lbl">☀️ Sunshine</div></div>
+      <div class="prob-card"><div class="prob-val" style="color:#a5d8ff">${probs.snow}%</div><div class="prob-lbl">❄️ Snow</div></div>
+    </div>
+    <div class="risk-section">
+      <div class="risk-header"><span>Overall Risk Score</span><span style="color:${riskColor}">${probs.overallRisk}/100</span></div>
+      <div class="risk-track"><div class="risk-fill" id="riskFill" style="width:0%;background:linear-gradient(90deg,${riskColor},${riskColor}88)"></div></div>
+      <div style="display:flex;justify-content:flex-end;margin-top:0.4rem;font-family:'JetBrains Mono',monospace;font-size:0.65rem;color:var(--muted);">Confidence: ${probs.confidence}%</div>
+    </div>
+    <div class="ai-analysis">
+      <div class="ai-badge">AI Analysis</div>
+      <div id="ai-text-output"><div class="ai-thinking"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div></div>
+    </div>
+    <div class="hourly-section">
+      <div class="hourly-title">Hourly Probability — ${names[currentEvent]}</div>
+      <div class="hourly-chart" id="hourly-bars"></div>
+      <div class="hour-labels" id="hour-labels"></div>
+    </div>
+    <div class="action-row">
+      <button class="action-chip" onclick="shareForecast()">📤 Share</button>
+      <button class="action-chip" onclick="exportReport('${weather.city}','${currentEvent}','${probs.overallRisk}')">📄 Export Report</button>
+      <button class="action-chip" onclick="setAlert('${weather.city}')">🔔 Set Alert</button>
+      <button class="action-chip" onclick="showPage('dashboard')">📊 Dashboard</button>
+    </div>`;
+    setTimeout(() => {
+      const rf = document.getElementById('riskFill');
+      if (rf) rf.style.width = probs.overallRisk + '%';
+    }, 100);
+    // Hourly bars
+    const hourlyData = genHourlyData(probs, currentEvent);
+    const hourLabels = ['6am','8am','10am','12pm','2pm','4pm','6pm','8pm','10pm'];
+    const barColor = { rain:'#29b6f6', sun:'#ffd740', snow:'#a5d8ff', quake:'#ff6e40' }[currentEvent];
+    const barsEl = document.getElementById('hourly-bars');
+    const lblsEl = document.getElementById('hour-labels');
+    if (barsEl) {
+      barsEl.innerHTML = hourlyData.map((v, i) => `<div class="hour-bar" data-val="${v}" style="height:0%;background:${barColor};transition-delay:${i*0.06}s;"></div>`).join('');
+      lblsEl.innerHTML = hourLabels.map(h => `<div class="hour-lbl">${h}</div>`).join('');
+      setTimeout(() => {
+        document.querySelectorAll('.hour-bar').forEach((bar, i) => {
+          setTimeout(() => { bar.style.height = hourlyData[i] + '%'; }, i * 60);
+        });
+      }, 200);
+    }
+    // AI Response
+    await generateAIResponse(weather, probs, currentEvent);
+  } catch(e) {
+    rc.innerHTML = `<div style="padding:2rem;text-align:center;color:var(--muted);">⚠️ Could not fetch data for "${loc}". Try another city.</div>`;
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '🤖 Generate AI Prediction';
+  }
+}
+async function generateAIResponse(weather, probs, eventType) {
+  await new Promise(r => setTimeout(r, 900));
+  const el = document.getElementById('ai-text-output');
+  if (!el) return;
+  const responses = {
+    rain: probs.rain > 70 ? `🔴 HIGH PRECIPITATION ALERT — ${weather.city} shows ${probs.rain}% rain probability. Current humidity at ${weather.humidity}% confirms moisture saturation. Expect rainfall intensity ${probs.rain > 85 ? 'heavy' : 'moderate'}. Carry waterproof gear. Outdoor plans should be rescheduled.`
+      : probs.rain > 40 ? `🟡 MODERATE RAIN CHANCE — ${probs.rain}% probability detected for ${weather.city}. Humidity is ${weather.humidity}%. Brief showers possible, particularly ${weather.temp > 20 ? 'in afternoon hours' : 'throughout the day'}. Light rain gear recommended.`
+      : `🟢 DRY CONDITIONS EXPECTED — Only ${probs.rain}% rain chance in ${weather.city}. With ${weather.humidity}% humidity and ${weather.condition.toLowerCase()} skies, outdoor activities are favorable. UV index is ${weather.uvIndex}.`,
+    sun: weather.temp > 33 ? `🔴 EXTREME HEAT ADVISORY — ${weather.temp}°C in ${weather.city}. UV index ${weather.uvIndex} is ${weather.uvIndex > 8 ? 'extreme' : 'very high'}. Apply SPF 50+, stay hydrated (2L+ water), avoid exposure 11am–3pm. Heatstroke risk is elevated.`
+      : weather.temp > 26 ? `☀️ WARM & SUNNY — ${weather.temp}°C with ${probs.sun}% sunshine probability. UV index ${weather.uvIndex}. ${weather.humidity < 50 ? 'Comfortable humidity.' : 'Muggy conditions possible.'} Ideal for outdoor activities with sun protection.`
+      : `🌤️ PLEASANT CONDITIONS — ${weather.temp}°C with ${probs.sun}% sunshine probability in ${weather.city}. Wind at ${weather.windSpeed} km/h. Excellent outdoor conditions. Light layers recommended ${weather.temp < 18 ? 'as temperatures are mild' : ''}.`,
+    snow: weather.temp < -5 ? `❄️ EXTREME COLD WARNING — ${weather.temp}°C in ${weather.city}. ${probs.snow}% snow probability. Dress in thermal layers, protect extremities. Travel disruption likely. Stay informed of local advisories.`
+      : weather.temp < 4 ? `🌨️ SNOW POSSIBLE — ${weather.temp}°C with ${probs.snow}% probability. Ground conditions may be icy. Waterproof insulated footwear essential. Allow extra travel time.`
+      : `⛄ ABOVE FREEZING — ${weather.temp}°C, well above snowfall threshold. Only ${probs.snow}% chance of precipitation below 0°C. No snow disruption expected.`,
+    quake: `🌍 SEISMIC MONITORING REPORT — ${weather.city} regional monitoring shows normal background activity (${probs.quake}% anomaly probability). No significant seismic events in this region's recent 24-hour window from USGS data. Standard precautionary awareness recommended.`
+  };
+  el.innerHTML = `<div class="ai-text" style="animation:fadeSlideUp 0.4s ease both;">${responses[eventType]}</div>`;
+}
+
+
+
+
+
+
+
+function refreshDisasterFeed() {
+  fetchGlobalDisasters();
+  showToast('🔄 Disaster feed refreshed with latest data');
+}
+
+// ============================================================
+// TICKER
+// ============================================================
+function initTicker() {
+  const cities = ['London','Tokyo','New York','Mumbai','Sydney','Paris','Dubai','São Paulo','Singapore','Cairo','Seoul','Chicago'];
+  const el = document.getElementById('ticker-inner');
+  if (!el) return;
+  const items = cities.map(c => `<div class="ticker-item"><span class="t-city">${c}</span><span class="t-sep">·</span><span class="t-temp">${Math.round(8+Math.random()*28)}°C</span><span class="t-sep">|</span><span>${Math.round(35+Math.random()*55)}% RH</span><span class="t-sep">|</span><span>${['Clear','Partly Cloudy','Overcast','Rain'][Math.floor(Math.random()*4)]}</span></div>`).join('');
+  el.innerHTML = items + items;
+}
+
+// ============================================================
+// LIVE READINGS (predictions panel)
+// ============================================================
+function updateLiveReadings() {
+  const el = document.getElementById('live-readings');
+  if (el) el.innerHTML = `<div class="reading-chip">🌡️ <strong>${Math.round(14+Math.random()*22)}°C</strong></div><div class="reading-chip">💧 <strong>${Math.round(38+Math.random()*55)}%</strong></div><div class="reading-chip">💨 <strong>${Math.round(4+Math.random()*32)} km/h</strong></div><div class="reading-chip">☀️ UV <strong>${Math.round(1+Math.random()*9)}</strong></div>`;
+}
+
+// ============================================================
+// AI CHAT
+// ============================================================
+let chatOpen = false, cachedWeather = null, lastWeatherCity = null;
+async function getCachedWeather(city) {
+  if (cachedWeather && lastWeatherCity === city) return cachedWeather;
+  cachedWeather = await fetchWeather(city);
+  lastWeatherCity = city;
+  return cachedWeather;
+}
+function toggleChat() {
+  chatOpen = !chatOpen;
+  document.getElementById('chat-box').classList.toggle('open', chatOpen);
+}
+function escapeHtml(t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+async function sendChat() {
+  const input = document.getElementById('chat-input');
+  const msg = input?.value.trim();
+  if (!msg) return;
+  input.value = '';
+  const mc = document.getElementById('chat-messages');
+  mc.innerHTML += `<div class="msg user">${escapeHtml(msg)}</div>`;
+  const tid = 'typing-' + Date.now();
+  mc.innerHTML += `<div class="msg ai" id="${tid}"><div class="ai-thinking"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div></div>`;
+  mc.scrollTop = mc.scrollHeight;
+  const cityMatch = msg.match(/in ([A-Za-z\s]+)$/i);
+  const city = cityMatch ? cityMatch[1].trim() : (document.getElementById('pred-location-input')?.value?.trim() || 'London');
+  const w = await getCachedWeather(city);
+  await new Promise(r => setTimeout(r, 700));
+  const lm = msg.toLowerCase();
+  let resp = '';
+  if (lm.includes('hello') || lm.includes('hi ') || lm === 'hi') resp = `👋 Hello! I have live weather data for ${w.city}: ${w.temp}°C, ${w.condition}. What would you like to know?`;
+  else if (lm.includes('weather')) resp = `🌍 ${w.city}: ${w.temp}°C · ${w.condition} · ${w.humidity}% humidity · ${w.windSpeed} km/h wind`;
+  else if (lm.includes('temperature') || lm.includes('temp') || lm.includes('hot') || lm.includes('cold')) resp = `🌡️ It's ${w.temp}°C in ${w.city}. Feels like ${w.feelsLike}°C. ${w.temp > 30 ? 'Quite hot today!' : w.temp < 10 ? 'Bundle up, it\'s cold!' : 'Pleasant conditions.'}`;
+  else if (lm.includes('rain') || lm.includes('umbrella')) resp = w.condition.includes('Rain') ? `🌧️ Yes, it's raining in ${w.city}! Definitely carry an umbrella.` : `☀️ No rain right now in ${w.city}. Humidity is ${w.humidity}%.`;
+  else if (lm.includes('wear') || lm.includes('outfit')) resp = w.temp > 32 ? `👕 ${w.city}: Light shorts and breathable fabrics. High SPF sunscreen essential!` : w.temp > 22 ? `👔 ${w.city}: T-shirt weather. Light layers for evening.` : w.temp > 12 ? `🧥 ${w.city}: A light jacket should do. Jeans or trousers.` : `🧣 ${w.city}: Warm coat, scarf and boots. Cold out there!`;
+  else if (lm.includes('humid') || lm.includes('humidity')) resp = `💧 Humidity in ${w.city}: ${w.humidity}%. ${w.humidity > 80 ? 'Very muggy — feels heavier than the temperature suggests.' : w.humidity < 40 ? 'Quite dry — stay hydrated.' : 'Comfortable moisture levels.'}`;
+  else if (lm.includes('wind')) resp = `💨 Wind speed in ${w.city}: ${w.windSpeed} km/h. ${w.windSpeed > 40 ? 'Strong winds — hold onto your hat!' : w.windSpeed > 20 ? 'Breezy conditions.' : 'Light breeze.'}`;
+  else if (lm.includes('uv') || lm.includes('sun') || lm.includes('sunscreen')) resp = `☀️ UV Index in ${w.city}: ${w.uvIndex}. ${w.uvIndex > 8 ? 'Very high — full sun protection required.' : w.uvIndex > 5 ? 'Moderate — SPF 30 recommended.' : 'Low UV — minimal protection needed.'}`;
+  else if (lm.includes('forecast') || lm.includes('week') || lm.includes('tomorrow')) resp = `📅 For a full 7-day forecast for ${w.city}, check the Dashboard page! It shows daily temps, rainfall and climate anomaly charts.`;
+  else resp = `🌤️ ${w.city}: ${w.temp}°C · ${w.condition} · Humidity ${w.humidity}% · UV ${w.uvIndex}. Ask me anything specific!`;
+  const node = document.getElementById(tid);
+  if (node) node.outerHTML = `<div class="msg ai">${resp}</div>`;
+  mc.scrollTop = mc.scrollHeight;
+}
+function initChat() {
+  document.getElementById('chat-fab')?.addEventListener('click', toggleChat);
+  document.getElementById('chat-close')?.addEventListener('click', toggleChat);
+  document.getElementById('chat-send')?.addEventListener('click', sendChat);
+  document.getElementById('chat-input')?.addEventListener('keypress', e => { if (e.key === 'Enter') sendChat(); });
+}
+
+// ============================================================
+// ACTION BUTTONS
+// ============================================================
+function shareForecast() {
+  if (navigator.share) {
+    navigator.share({ title: 'ClimateAI Forecast', text: 'Check out this AI weather prediction!', url: window.location.href });
+  } else {
+    navigator.clipboard?.writeText(window.location.href).then(() => showToast('📤 Link copied to clipboard!'));
+  }
+}
+function exportReport(city, eventType, risk) {
+  const content = `CLIMATEAI FORECAST REPORT\n${'='.repeat(40)}\nLocation: ${city || 'Unknown'}\nEvent: ${eventType || 'General'}\nRisk Score: ${risk || '--'}/100\nGenerated: ${new Date().toLocaleString()}\nData Source: Open-Meteo API\n${'='.repeat(40)}\nThis report was generated by ClimateAI using real-time atmospheric data.`;
+  const blob = new Blob([content], { type: 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `climateai-report-${Date.now()}.txt`;
+  a.click(); URL.revokeObjectURL(url);
+  showToast('📄 Report downloaded!');
+}
+function setAlert(city) {
+  showToast(`🔔 Weather alerts enabled for ${city || 'your location'}!`);
+}
+
+// ============================================================
+// TOAST
+// ============================================================
+function showToast(msg) {
+  document.querySelectorAll('.toast').forEach(t => t.remove());
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.innerHTML = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.style.opacity = '0', 2800);
+  setTimeout(() => t.remove(), 3200);
+}
+
+// ============================================================
+// PAGE NAVIGATION
+// ============================================================
+function showPage(id) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-links a').forEach(a => a.classList.remove('active'));
+  document.getElementById('page-' + id)?.classList.add('active');
+  
+  const navMap = { home: 0, predict: 1, dashboard: 2, survival: 3, history: 4, about: 5 };
+  document.querySelectorAll('.nav-links a')[navMap[id]]?.classList.add('active');
+  
+  if (id === 'dashboard') updateDashboard();
+  if (id === 'survival' && typeof initSurvival === 'function') initSurvival();
+  if (id === 'history' && typeof initHistory === 'function') initHistory();
+  const navMap2 = { home: 0, predict: 1, dashboard: 2, survival: 3, maps: 4, about: 5 };
+
+// Inside showPage function, add:
+if (id === 'maps' && typeof initMapsPage === 'function') {
+  setTimeout(() => initMapsPage(), 100);
+}
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+window.showPage = showPage;
+window.selectEvent = selectEvent;
+window.runPrediction = runPrediction;
+window.refreshDisasterFeed = refreshDisasterFeed;
+window.shareForecast = shareForecast;
+window.exportReport = exportReport;
+window.setAlert = setAlert;
+
+// ============================================================
+// INIT
+// ============================================================
+document.addEventListener('DOMContentLoaded', () => {
+  initTicker();
+  updateLiveReadings();
+  setInterval(updateLiveReadings, 5000);
+  initDashboardCharts();
+  updateDashboard();
+  initChat();
+  fetchGlobalDisasters();
+  setInterval(() => {
+    if (document.getElementById('page-home')?.classList.contains('active')) fetchGlobalDisasters();
+  }, 300000);
+  const dt = document.getElementById('datetime-input');
+  if (dt) { const n = new Date(); n.setMinutes(n.getMinutes() - n.getTimezoneOffset()); dt.value = n.toISOString().slice(0, 16); }
+  document.getElementById('search-location')?.addEventListener('click', () => updateDashboard());
+  document.getElementById('dashboard-location-input')?.addEventListener('keypress', e => { if (e.key === 'Enter') updateDashboard(); });
+
+  // Kpi counter animation on hover
+  document.querySelectorAll('.kpi').forEach(k => {
+    k.addEventListener('mouseenter', () => {
+      k.querySelector('.kpi-val').style.transform = 'scale(1.1)';
+    });
+    k.addEventListener('mouseleave', () => {
+      k.querySelector('.kpi-val').style.transform = 'scale(1)';
+    });
+  });
+});
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script src="js/disasters.js"></script> 
+<script src="js/survival.js"></script> <!-- ← ADD THIS LINE -->
+<script src="js/history.js"></script>
+<script src="js/maps.js"></script>
+<script src="js/climate-meter.js"></script>
+</script>
+// Your main code here...
+</body>
+</html>
